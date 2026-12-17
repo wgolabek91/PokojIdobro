@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kubek z kisielem 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: "Silkscreen", monospace;
+    }
+    canvas {
+      display: block;
+      width: 100vw !important;
+      height: 100vh !important;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    #close-btn {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      width: 36px;
+      height: 36px;
+      background: #7a2e22;
+      color: #fffdf7;
+      border: 2px solid #ffd166;
+      border-radius: 4px;
+      font-family: "Silkscreen", monospace;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      z-index: 20;
+    }
+    #close-btn:hover {
+      background: #9c3b2c;
+    }
+    #hud {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%);
+      padding: 10px 18px;
+      background: rgba(43, 22, 8, 0.95);
+      border: 2px solid #ffd166;
+      border-radius: 6px;
+      color: #fffdf7;
+      font-size: 12px;
+      text-align: center;
+      white-space: nowrap;
+      z-index: 20;
+    }
+  </style>
+</head>
+<body>
+  <button id="close-btn" title="Zamknij">X</button>
+  <div id="hud">Przeciągnij w dół LPM, aby zajrzeć do środka • Duże: 3x • Średnie: 2x • Małe: 1x</div>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0.24, 0.0, 6.35);
+    camera.lookAt(0.24, 0.0, 0.0);
+
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false });
+    const PIXEL_SCALE = 3;
+    renderer.setSize(
+      Math.max(240, Math.floor(window.innerWidth / PIXEL_SCALE)),
+      Math.max(160, Math.floor(window.innerHeight / PIXEL_SCALE)),
+      false
+    );
+    document.body.appendChild(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.35);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff4d6, 1.9);
+    dirLight.position.set(3.5, 6.5, 4.5);
+    scene.add(dirLight);
+
+    const innerLight = new THREE.PointLight(0xffffff, 1.55, 8);
+    innerLight.position.set(0, 2.2, 1.2);
+    scene.add(innerLight);
+
+    const mugGroup = new THREE.Group();
+    scene.add(mugGroup);
+
+    const outerMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f0e8,
+      roughness: 0.72,
+      metalness: 0.05,
+      flatShading: true
+    });
+
+    const innerMat = new THREE.MeshStandardMaterial({
+      color: 0xd9d2c5,
+      roughness: 0.85,
+      metalness: 0.05,
+      flatShading: true
+    });
+
+    const INNER_RADIUS = 0.90;
+    const OUTER_RADIUS = 1.08;
+    const TOP_INNER_RADIUS = 0.92;
+    const BOTTOM_Y = -0.82;
+    const TOP_Y = 1.15;
+    const radialSegments = 48;
+
+    // Zaokrąglony górny rant kubka (półokrągły profil między ścianką zewnętrzną a wewnętrzną)
+    const rimCenterR = (OUTER_RADIUS + TOP_INNER_RADIUS) / 2;
+    const rimRadius = (OUTER_RADIUS - TOP_INNER_RADIUS) / 2;
+    const rimBaseY = TOP_Y - rimRadius;
+    const rimSteps = 12;
+
+    const rimArcPoints = [];
+    for (let i = 0; i <= rimSteps; i++) {
+      const theta = (i / rimSteps) * Math.PI; // 0 = zewnętrzny bok, PI = wewnętrzny bok
+      const r = rimCenterR + Math.cos(theta) * rimRadius;
+      const y = rimBaseY + Math.sin(theta) * rimRadius;
+      rimArcPoints.push(new THREE.Vector2(r, y));
+    }
+
+    const outerPoints = [
+      new THREE.Vector2(0.00, -1.25),
+      new THREE.Vector2(0.86, -1.25),
+      new THREE.Vector2(0.92, -1.08),
+      new THREE.Vector2(1.05, -0.92),
+      ...rimArcPoints
+    ];
+    const outerGeo = new THREE.LatheGeometry(outerPoints, radialSegments);
+    const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+    mugGroup.add(outerMesh);
+
+    const innerPoints = [
+      new THREE.Vector2(TOP_INNER_RADIUS, rimBaseY),
+      new THREE.Vector2(INNER_RADIUS, BOTTOM_Y),
+      new THREE.Vector2(0.00, BOTTOM_Y)
+    ];
+    const innerGeo = new THREE.LatheGeometry(innerPoints, radialSegments);
+    const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+    mugGroup.add(innerMesh);
+
+    const handleCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(1.02,  0.76, 0.0),
+      new THREE.Vector3(1.52,  0.72, 0.0),
+      new THREE.Vector3(1.74,  0.34, 0.0),
+      new THREE.Vector3(1.74, -0.24, 0.0),
+      new THREE.Vector3(1.50, -0.62, 0.0),
+      new THREE.Vector3(1.02, -0.64, 0.0)
+    ]);
+    const handleGeo = new THREE.TubeGeometry(handleCurve, 28, 0.145, 14, false);
+    const handleMesh = new THREE.Mesh(handleGeo, outerMat);
+    mugGroup.add(handleMesh);
+
+    const stainGroups = [];
+    const clickableMeshes = [];
+
+    const jellyMainMat = new THREE.MeshStandardMaterial({
+      color: 0xb81454,
+      roughness: 0.3,
+      metalness: 0.08,
+      flatShading: true
+    });
+
+    const jellyGlossMat = new THREE.MeshStandardMaterial({
+      color: 0xde2a70,
+      roughness: 0.18,
+      metalness: 0.12,
+      flatShading: true
+    });
+
+    // Jasnoniebieska piana z płynu do naczyń
+    const foamBubbles = [];
+    const bubbleGeo = new THREE.IcosahedronGeometry(1, 1);
+    const bubblePalette = [
+      { color: 0x7dd3fc, emissive: 0x0ea5e9 },
+      { color: 0xbae6fd, emissive: 0x38bdf8 },
+      { color: 0x38bdf8, emissive: 0x0284c7 },
+      { color: 0xa5f3fc, emissive: 0x06b6d4 },
+      { color: 0xe0f2fe, emissive: 0x7dd3fc }
+    ];
+
+    function spawnFoamBubbles(worldPoint, isFinished = false) {
+      const localOrigin = mugGroup.worldToLocal(worldPoint.clone());
+      const count = isFinished ? 95 : 65;
+
+      for (let i = 0; i < count; i++) {
+        const swatch = bubblePalette[i % bubblePalette.length];
+        const mat = new THREE.MeshStandardMaterial({
+          color: swatch.color,
+          emissive: swatch.emissive,
+          emissiveIntensity: 0.28,
+          roughness: 0.12,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.90,
+          flatShading: true
+        });
+
+        const mesh = new THREE.Mesh(bubbleGeo, mat);
+        const isBigBubble = Math.random() < 0.26;
+        const radius = isBigBubble
+          ? (0.046 + Math.random() * 0.036)
+          : (0.018 + Math.random() * 0.028);
+        mesh.scale.setScalar(radius);
+
+        const angle = Math.random() * Math.PI * 2;
+        const spread = (isFinished ? 0.42 : 0.32) * Math.sqrt(Math.random());
+        const px = localOrigin.x + Math.cos(angle) * spread;
+        const pz = localOrigin.z + Math.sin(angle) * spread;
+        const radialDist = Math.hypot(px, pz);
+        const maxR = INNER_RADIUS - 0.06;
+        const clampRatio = radialDist > maxR ? maxR / radialDist : 1;
+
+        mesh.position.set(
+          px * clampRatio,
+          Math.max(BOTTOM_Y + 0.025, localOrigin.y + 0.01 + Math.random() * 0.10),
+          pz * clampRatio
+        );
+
+        mugGroup.add(mesh);
+
+        const radialSpeed = 0.28 + Math.random() * 0.65;
+        foamBubbles.push({
+          mesh,
+          baseRadius: radius,
+          vx: Math.cos(angle) * radialSpeed,
+          vy: (isBigBubble ? 0.68 : 0.35) + Math.random() * 0.72,
+          vz: Math.sin(angle) * radialSpeed,
+          wobbleSpeed: 8 + Math.random() * 7,
+          wobblePhase: Math.random() * Math.PI * 2,
+          age: 0,
+          life: (isFinished ? 0.72 : 0.56) + Math.random() * 0.35
+        });
+      }
+    }
+
+    function updateFoamBubbles(dt) {
+      const maxR = INNER_RADIUS - 0.05;
+
+      for (let i = foamBubbles.length - 1; i >= 0; i--) {
+        const b = foamBubbles[i];
+        b.age += dt;
+        const t = b.age / b.life;
+
+        if (t >= 1) {
+          mugGroup.remove(b.mesh);
+          b.mesh.material.dispose();
+          foamBubbles.splice(i, 1);
+          continue;
+        }
+
+        const drag = Math.max(0.15, 1 - t * 0.85);
+        let nx = b.mesh.position.x + (b.vx * drag + Math.sin(b.age * b.wobbleSpeed + b.wobblePhase) * 0.14) * dt;
+        let nz = b.mesh.position.z + (b.vz * drag + Math.cos(b.age * b.wobbleSpeed + b.wobblePhase) * 0.14) * dt;
+        const ny = b.mesh.position.y + b.vy * dt;
+
+        const dist = Math.hypot(nx, nz);
+        if (dist > maxR) {
+          nx *= maxR / dist;
+          nz *= maxR / dist;
+        }
+
+        b.mesh.position.set(nx, ny, nz);
+
+        const popScale = t < 0.18
+          ? (0.35 + (t / 0.18) * 0.85)
+          : (1.20 - ((t - 0.18) / 0.82) * 0.50);
+        b.mesh.scale.setScalar(b.baseRadius * Math.max(0.05, popScale));
+        b.mesh.material.opacity = t < 0.65 ? 0.90 : Math.max(0, 0.90 * (1 - (t - 0.65) / 0.35));
+      }
+    }
+
+    function createBumpyKisselBlob(sx, sy, sz, seed = 1, mat = jellyMainMat) {
+      const geo = new THREE.SphereGeometry(1, 13, 10);
+      const pos = geo.attributes.position;
+
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const vz = pos.getZ(i);
+        const wave = 1 + 0.15 * Math.sin(vx * 5.2 + seed * 2.1) * Math.cos(vy * 4.7 - vz * 4.3 + seed);
+        pos.setX(i, vx * sx * wave);
+        pos.setY(i, vy * sy * wave);
+        pos.setZ(i, vz * sz * wave);
+      }
+
+      geo.computeVertexNormals();
+      return new THREE.Mesh(geo, mat);
+    }
+
+    function registerBlobMesh(mesh, group) {
+      mesh.userData.stainGroup = group;
+      mesh.userData.baseScale = mesh.scale.clone();
+      mesh.userData.basePos = mesh.position.clone();
+      group.add(mesh);
+      clickableMeshes.push(mesh);
+      group.userData.parts.push(mesh);
+    }
+
+    // Plama na dnie kubka
+    function createBottomKisselStain({ cx, cz, radiusX, radiusZ, thickness, clicksRequired, seed = 1 }) {
+      const group = new THREE.Group();
+      group.userData.parts = [];
+
+      const mainMesh = createBumpyKisselBlob(
+        radiusX,
+        thickness,
+        radiusZ,
+        seed,
+        clicksRequired >= 3 ? jellyGlossMat : jellyMainMat
+      );
+      const pos = mainMesh.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const vy = pos.getY(i);
+        if (vy < 0) pos.setY(i, vy * 0.25);
+      }
+      mainMesh.geometry.computeVertexNormals();
+      mainMesh.position.set(cx, BOTTOM_Y + thickness * 0.22, cz);
+      registerBlobMesh(mainMesh, group);
+
+      if (clicksRequired >= 2) {
+        const subMesh = createBumpyKisselBlob(
+          radiusX * 0.52,
+          thickness * 0.72,
+          radiusZ * 0.52,
+          seed + 3.7,
+          jellyMainMat
+        );
+        subMesh.position.set(cx + radiusX * 0.65, BOTTOM_Y + thickness * 0.16, cz + radiusZ * 0.25);
+        registerBlobMesh(subMesh, group);
+      }
+
+      group.userData.maxClicks = clicksRequired;
+      group.userData.remainingClicks = clicksRequired;
+      group.userData.cleaned = false;
+      group.userData.hitMesh = mainMesh;
+
+      mugGroup.add(group);
+      stainGroups.push(group);
+    }
+
+    // Plama na wewnętrznej ściance kubka
+    function createWallKisselStain({ angle, centerY, width, height, depth, clicksRequired, seed = 1 }) {
+      const group = new THREE.Group();
+      group.userData.parts = [];
+
+      const mainMesh = createBumpyKisselBlob(
+        depth,
+        height * 0.52,
+        width * 0.52,
+        seed,
+        clicksRequired >= 3 ? jellyGlossMat : jellyMainMat
+      );
+
+      const pos = mainMesh.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        if (vx > 0) pos.setX(i, vx * 0.35);
+      }
+      mainMesh.geometry.computeVertexNormals();
+
+      const radialPos = INNER_RADIUS - depth * 0.14;
+      mainMesh.position.set(
+        Math.cos(angle) * radialPos,
+        centerY,
+        Math.sin(angle) * radialPos
+      );
+      mainMesh.rotation.y = -angle;
+      registerBlobMesh(mainMesh, group);
+
+      if (clicksRequired >= 2) {
+        const dropAngle = angle + 0.08 * (seed % 2 === 0 ? 1 : -1);
+        const dropMesh = createBumpyKisselBlob(
+          depth * 0.78,
+          height * 0.24,
+          width * 0.28,
+          seed + 5.2,
+          jellyMainMat
+        );
+        dropMesh.position.set(
+          Math.cos(dropAngle) * (INNER_RADIUS - depth * 0.12),
+          centerY - height * 0.44,
+          Math.sin(dropAngle) * (INNER_RADIUS - depth * 0.12)
+        );
+        dropMesh.rotation.y = -dropAngle;
+        registerBlobMesh(dropMesh, group);
+      }
+
+      group.userData.maxClicks = clicksRequired;
+      group.userData.remainingClicks = clicksRequired;
+      group.userData.cleaned = false;
+      group.userData.hitMesh = mainMesh;
+
+      mugGroup.add(group);
+      stainGroups.push(group);
+    }
+
+    // --- DNO KUBKA ---
+    createBottomKisselStain({ cx: -0.14, cz: 0.06,  radiusX: 0.34, radiusZ: 0.28, thickness: 0.14,  clicksRequired: 3, seed: 1.2 });
+    createBottomKisselStain({ cx: 0.22,  cz: -0.34, radiusX: 0.27, radiusZ: 0.22, thickness: 0.125, clicksRequired: 3, seed: 1.9 });
+    createBottomKisselStain({ cx: 0.42,  cz: -0.10, radiusX: 0.22, radiusZ: 0.18, thickness: 0.11,  clicksRequired: 2, seed: 2.7 });
+    createBottomKisselStain({ cx: -0.24, cz: -0.36, radiusX: 0.21, radiusZ: 0.18, thickness: 0.105, clicksRequired: 2, seed: 3.4 });
+    createBottomKisselStain({ cx: -0.44, cz: 0.08,  radiusX: 0.20, radiusZ: 0.17, thickness: 0.10,  clicksRequired: 2, seed: 4.8 });
+    createBottomKisselStain({ cx: -0.36, cz: 0.36,  radiusX: 0.15, radiusZ: 0.13, thickness: 0.09,  clicksRequired: 1, seed: 4.1 });
+    createBottomKisselStain({ cx: 0.16,  cz: 0.44,  radiusX: 0.14, radiusZ: 0.12, thickness: 0.085, clicksRequired: 1, seed: 6.4 });
+    createBottomKisselStain({ cx: -0.10, cz: 0.48,  radiusX: 0.13, radiusZ: 0.11, thickness: 0.08,  clicksRequired: 1, seed: 7.5 });
+    createBottomKisselStain({ cx: 0.42,  cz: 0.26,  radiusX: 0.14, radiusZ: 0.12, thickness: 0.085, clicksRequired: 1, seed: 8.9 });
+
+    // --- ŚCIANKA KUBKA ---
+    createWallKisselStain({ angle: -Math.PI * 0.55, centerY: -0.16, width: 0.44, height: 0.58, depth: 0.11,  clicksRequired: 3, seed: 1.8 });
+    createWallKisselStain({ angle: -Math.PI * 0.85, centerY: -0.24, width: 0.34, height: 0.46, depth: 0.095, clicksRequired: 2, seed: 3.3 });
+    createWallKisselStain({ angle: -Math.PI * 0.28, centerY: -0.22, width: 0.32, height: 0.44, depth: 0.095, clicksRequired: 2, seed: 5.1 });
+    createWallKisselStain({ angle: -Math.PI * 0.70, centerY: 0.22,  width: 0.22, height: 0.30, depth: 0.08,  clicksRequired: 1, seed: 7.2 });
+    createWallKisselStain({ angle: -Math.PI * 0.12, centerY: -0.34, width: 0.20, height: 0.28, depth: 0.08,  clicksRequired: 1, seed: 8.6 });
+
+    const FIXED_YAW = 0;
+    const FIXED_ROLL = 0;
+    const MIN_TILT_X = 0.0;
+    const MAX_TILT_X = 1.28;
+
+    mugGroup.rotation.order = 'YXZ';
+    mugGroup.rotation.y = FIXED_YAW;
+    mugGroup.rotation.z = FIXED_ROLL;
+    mugGroup.rotation.x = 0;
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const hud = document.getElementById('hud');
+    const closeBtn = document.getElementById('close-btn');
+
+    let isDraggingLeft = false;
+    let dragMoved = false;
+    let startY = 0;
+    let lastY = 0;
+
+    function updatePointer(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function cleanStain(group, hitPoint) {
+      if (!group || group.userData.cleaned) return;
+
+      group.userData.remainingClicks -= 1;
+      const leftOnStain = group.userData.remainingClicks;
+
+      if (hitPoint) {
+        spawnFoamBubbles(hitPoint, leftOnStain <= 0);
+      }
+
+      if (leftOnStain > 0) {
+        const ratio = leftOnStain / group.userData.maxClicks;
+        const scale = 0.58 + 0.42 * ratio;
+        group.userData.parts.forEach((part) => {
+          part.scale.set(
+            part.userData.baseScale.x * scale,
+            part.userData.baseScale.y * scale,
+            part.userData.baseScale.z * scale
+          );
+          part.position.copy(part.userData.basePos);
+        });
+        hud.textContent = `Plama zmywana — zostało jeszcze ${leftOnStain} kliknięć na tej plamie!`;
+        return;
+      }
+
+      group.userData.cleaned = true;
+      group.visible = false;
+      group.userData.hitMesh.visible = false;
+
+      const remainingStains = stainGroups.filter((g) => !g.userData.cleaned).length;
+      if (remainingStains > 0) {
+        hud.textContent = `Zostało plam w środku: ${remainingStains} — klikaj dalej!`;
+      } else {
+        hud.textContent = 'Kubek czyściutki! Zamykanie...';
+        setTimeout(() => {
+          window.parent.postMessage({ type: 'MUG_3D_WASHED' }, '*');
+        }, 650);
+      }
+    }
+
+    window.addEventListener('pointerdown', (e) => {
+      if (e.target === closeBtn) return;
+      if (e.button !== 0) return;
+
+      isDraggingLeft = true;
+      dragMoved = false;
+      startY = lastY = e.clientY;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDraggingLeft) return;
+
+      const dy = e.clientY - lastY;
+      lastY = e.clientY;
+
+      if (Math.abs(e.clientY - startY) > 5) {
+        dragMoved = true;
+      }
+
+      mugGroup.rotation.y = FIXED_YAW;
+      mugGroup.rotation.z = FIXED_ROLL;
+      mugGroup.rotation.x = Math.max(MIN_TILT_X, Math.min(MAX_TILT_X, mugGroup.rotation.x + dy * 0.01));
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (e.button !== 0 || !isDraggingLeft) return;
+      const wasClick = !dragMoved;
+      isDraggingLeft = false;
+
+      if (!wasClick || e.target === closeBtn) return;
+
+      updatePointer(e.clientX, e.clientY);
+      raycaster.setFromCamera(pointer, camera);
+
+      const activeTargets = clickableMeshes.filter((m) => m.visible && m.userData.stainGroup && !m.userData.stainGroup.userData.cleaned);
+      const hits = raycaster.intersectObjects(activeTargets, false);
+      if (hits.length > 0) {
+        cleanStain(hits[0].object.userData.stainGroup, hits[0].point);
+      }
+    });
+
+    closeBtn.addEventListener('click', () => {
+      window.parent.postMessage({ type: 'MUG_3D_CLOSED' }, '*');
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(
+        Math.max(240, Math.floor(window.innerWidth / PIXEL_SCALE)),
+        Math.max(160, Math.floor(window.innerHeight / PIXEL_SCALE)),
+        false
+      );
+    });
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      updateFoamBubbles(dt);
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
